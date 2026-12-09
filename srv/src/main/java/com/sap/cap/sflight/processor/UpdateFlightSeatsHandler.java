@@ -17,6 +17,7 @@ import com.sap.cds.ql.cqn.CqnAnalyzer;
 import com.sap.cds.ql.cqn.CqnDelete;
 import com.sap.cds.ql.cqn.CqnUpdate;
 import com.sap.cds.ql.cqn.Path;
+import com.sap.cds.ql.cqn.ResolvedSegment;
 import com.sap.cds.reflect.CdsAssociationType;
 import com.sap.cds.reflect.CdsElement;
 import com.sap.cds.reflect.CdsStructuredType;
@@ -35,10 +36,13 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import static cds.gen.travelservice.TravelService_.FLIGHT;
 
@@ -48,6 +52,8 @@ public class UpdateFlightSeatsHandler implements EventHandler {
 
     public static final String TO_BOOKING = "to_Booking";
     public static final String CONNECTION_ID = "ConnectionID";
+    private static final Set<String> BOOKING_FLIGHT_KEY = Set.of(Booking.TO_CARRIER_AIRLINE_ID, Booking.FLIGHT_DATE,
+            Booking.CONNECTION_ID);
     static final String MSG_SEATS_UNAVAILABLE = "error.flight.seats.unavailable";
     static final String MSG_FLIGHT_KEY_INCOMPLETE = "error.booking.flight.incomplete";
 
@@ -114,6 +120,8 @@ public class UpdateFlightSeatsHandler implements EventHandler {
                         if (path.target().type().getQualifiedName().equals(Travel_.CDS_NAME)
                                 && cdsElement.getName().equals(TO_BOOKING)) {
                             return true;
+                        } else if (path.target().type().getQualifiedName().equals(Booking_.CDS_NAME)) {
+                            return BOOKING_FLIGHT_KEY.contains(cdsElement.getName());
                         } else {
                             return path.target().type().getQualifiedName().equals(Flight_.CDS_NAME)
                                 && cdsElement.getName().equals(CONNECTION_ID);
@@ -122,7 +130,7 @@ public class UpdateFlightSeatsHandler implements EventHandler {
                         return false;
                     }
                 },
-                new BookingDiffVisitor(modifications, newState, oldState));
+                new BookingDiffVisitor(modifications));
 
         diffProcessor.process(newState, oldState, context.getTarget());
     }
@@ -202,30 +210,48 @@ public class UpdateFlightSeatsHandler implements EventHandler {
 
     private static class BookingDiffVisitor implements DiffVisitor {
         private final Map<Status, List<Booking>> modifications;
-        private final Travel newState;
-        private final Travel oldState;
+        private final Set<Object> rebookedBookings = new HashSet<>();
 
-        public BookingDiffVisitor(Map<Status, List<Booking>> modifications, Travel newState, Travel oldState) {
+        public BookingDiffVisitor(Map<Status, List<Booking>> modifications) {
             this.modifications = modifications;
-            this.newState = newState;
-            this.oldState = oldState;
         }
 
         @Override
         public void changed(Path newPath, Path oldPath, CdsElement element, Object newValue, Object oldValue) {
 
-            if (newPath.target().type().getQualifiedName().equals(Flight_.CDS_NAME)
-                    && element.getName().equals(CONNECTION_ID)) {
-
-                modifications.putIfAbsent(Status.ADDED, new ArrayList<>());
-                modifications.putIfAbsent(Status.DELETED, new ArrayList<>());
-
-                List<Booking> newBooking = newState.toBooking();
-                List<Booking> oldBooking = oldState.toBooking();
-                modifications.get(Status.ADDED).addAll(newBooking);
-                modifications.get(Status.DELETED).addAll(oldBooking);
-
+            Map<String, Object> newBooking = bookingOf(newPath);
+            Map<String, Object> oldBooking = bookingOf(oldPath);
+            if (newBooking == null || oldBooking == null
+                    || rebookedBookings.contains(oldBooking.get(Booking.BOOKING_UUID))) {
+                return;
             }
+            Booking previousFlightBooking = Booking.create();
+            previousFlightBooking.putAll(oldBooking);
+            Booking rebooking = Booking.create();
+            rebooking.putAll(oldBooking);
+            rebooking.putAll(newBooking);
+            if (!newBooking.containsKey(Booking.TO_FLIGHT)) {
+                rebooking.remove(Booking.TO_FLIGHT);
+            }
+            Flight previousFlight = flightOf(previousFlightBooking);
+            Flight newFlight = flightOf(rebooking);
+            if (new FlightKey(previousFlight.airlineID(), previousFlight.flightDate(), previousFlight.connectionID())
+                    .equals(new FlightKey(newFlight.airlineID(), newFlight.flightDate(), newFlight.connectionID()))) {
+                return;
+            }
+            rebookedBookings.add(oldBooking.get(Booking.BOOKING_UUID));
+            modifications.computeIfAbsent(Status.DELETED, s -> new ArrayList<>()).add(previousFlightBooking);
+            modifications.computeIfAbsent(Status.ADDED, s -> new ArrayList<>()).add(rebooking);
+        }
+
+        private static Map<String, Object> bookingOf(Path path) {
+            for (Iterator<ResolvedSegment> segments = path.reverse(); segments.hasNext();) {
+                ResolvedSegment segment = segments.next();
+                if (segment.type().getQualifiedName().equals(Booking_.CDS_NAME)) {
+                    return segment.values();
+                }
+            }
+            return null;
         }
 
         @Override

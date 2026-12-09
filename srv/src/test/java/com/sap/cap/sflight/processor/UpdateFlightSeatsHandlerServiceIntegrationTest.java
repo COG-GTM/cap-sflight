@@ -230,6 +230,69 @@ class UpdateFlightSeatsHandlerServiceIntegrationTest {
         }
     }
 
+    @Test
+    @WithMockUser("amy")
+    void rebookingViaBookingFlightFieldsMovesOneSeat() {
+        if (environment.acceptsProfiles(Profiles.of("cloud"))) {
+            return; // skip in cloud
+        }
+
+        Travel travel = travelService.run(Select.from(Travel_.class)
+                .where(t -> t.TravelUUID().eq(BUSINESS_TRIP_TRAVEL_UUID))
+                .columns(Travel_::TravelUUID, t -> t.to_Booking().expand(Booking_::BookingUUID,
+                        Booking_::to_Carrier_AirlineID, Booking_::FlightDate, Booking_::ConnectionID)))
+                .single(Travel.class);
+        Booking rebooked = travel.toBooking().getFirst();
+        Flight previousFlight = flight(rebooked.toCarrierAirlineID(), rebooked.flightDate(), rebooked.connectionID());
+        Flight newFlight = flight("SW", LocalDate.of(2025, 2, 12), "0001");
+        Integer previousSeats = previousFlight.occupiedSeats();
+        Integer newSeats = newFlight.occupiedSeats();
+
+        // SAP Fiori elements' flight value help writes the flight key onto the booking itself
+        rebooked.toCarrierAirlineID(newFlight.airlineID());
+        rebooked.flightDate(newFlight.flightDate());
+        rebooked.connectionID(newFlight.connectionID());
+        addRequiredDataToTravel(travel);
+        travelService.run(Update.entity(TRAVEL).data(travel));
+
+        assertEquals(previousSeats - 1, flight(previousFlight.airlineID(), previousFlight.flightDate(),
+                previousFlight.connectionID()).occupiedSeats());
+        assertEquals(newSeats + 1,
+                flight(newFlight.airlineID(), newFlight.flightDate(), newFlight.connectionID()).occupiedSeats());
+    }
+
+    @Test
+    @WithMockUser("amy")
+    void rebookingAndAddingBookingInOneSaveCountsEachSeatOnce() {
+        if (environment.acceptsProfiles(Profiles.of("cloud"))) {
+            return; // skip in cloud
+        }
+
+        Travel travel = travelService.run(Select.from(Travel_.class)
+                .where(t -> t.TravelUUID().eq(BUSINESS_TRIP_TRAVEL_UUID))
+                .columns(Travel_::TravelUUID, t -> t.to_Booking().expand(Booking_::BookingUUID, b -> b.to_Flight()
+                        .expand(Flight_::AirlineID, Flight_::FlightDate, Flight_::ConnectionID))))
+                .single(Travel.class);
+        Flight previousFlight = travel.toBooking().getFirst().toFlight();
+        Flight newFlight = flight("SW", LocalDate.of(2025, 2, 13), "0002");
+        Integer previousSeats = flight(previousFlight.airlineID(), previousFlight.flightDate(),
+                previousFlight.connectionID()).occupiedSeats();
+        Integer newSeats = newFlight.occupiedSeats();
+
+        travel.toBooking().getFirst().toFlight(flightKeyOf(newFlight));
+        Booking addedBooking = Booking.create();
+        addedBooking.bookingUUID("9e3a6c21-7b4d-4f80-a1c2-5d8e0f3b6a14");
+        addedBooking.toFlight(flightKeyOf(newFlight));
+        travel.toBooking().add(addedBooking);
+        addRequiredDataToTravel(travel);
+        travelService.run(Update.entity(TRAVEL).data(travel));
+
+        assertEquals(previousSeats - 1, flight(previousFlight.airlineID(), previousFlight.flightDate(),
+                previousFlight.connectionID()).occupiedSeats());
+        assertEquals(newSeats + 2,
+                flight(newFlight.airlineID(), newFlight.flightDate(), newFlight.connectionID()).occupiedSeats());
+    }
+
     private Flight flight(String airlineID, LocalDate flightDate, String connectionID) {
         return dbService.run(Select.from(FLIGHT).where(f -> f.AirlineID().eq(airlineID)
                 .and(f.FlightDate().eq(flightDate)).and(f.ConnectionID().eq(connectionID))))

@@ -1,5 +1,6 @@
 package com.sap.cap.sflight.processor;
 
+import static cds.gen.travelservice.TravelService_.BOOKING;
 import static cds.gen.travelservice.TravelService_.FLIGHT;
 import static cds.gen.travelservice.TravelService_.TRAVEL;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -350,6 +351,10 @@ class UpdateFlightSeatsHandlerServiceIntegrationTest {
                 previousFlight.flightDate(), previousFlight.connectionID()).occupiedSeats());
         assertEquals(newFlight.occupiedSeats() + 1,
                 flight(newFlight.airlineID(), newFlight.flightDate(), newFlight.connectionID()).occupiedSeats());
+        Booking savedBooking = dbService.run(Select.from(BOOKING).where(b -> b.BookingUUID().eq(rebooked.bookingUUID())))
+                .single(Booking.class);
+        assertEquals(newFlight.flightDate(), savedBooking.flightDate());
+        assertEquals(newFlight.connectionID(), savedBooking.connectionID());
     }
 
     @Test

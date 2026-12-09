@@ -5,6 +5,7 @@ import static java.lang.Boolean.TRUE;
 
 import java.math.BigDecimal;
 import java.math.MathContext;
+import java.util.List;
 
 import com.sap.cds.services.persistence.PersistenceService;
 import org.springframework.stereotype.Component;
@@ -14,8 +15,10 @@ import com.sap.cds.ql.Update;
 import com.sap.cds.ql.cqn.CqnUpdate;
 import com.sap.cds.services.ErrorStatuses;
 import com.sap.cds.services.ServiceException;
+import com.sap.cds.services.EventContext;
 import com.sap.cds.services.draft.DraftService;
 import com.sap.cds.services.handler.EventHandler;
+import com.sap.cds.services.handler.annotations.Before;
 import com.sap.cds.services.handler.annotations.On;
 import com.sap.cds.services.handler.annotations.ServiceName;
 
@@ -36,6 +39,14 @@ public class DeductDiscountHandler implements EventHandler {
 	public DeductDiscountHandler(DraftService draftService, PersistenceService persistenceService) {
 		this.draftService = draftService;
 		this.persistenceService = persistenceService;
+	}
+
+	// DiscountApplied is @readonly, which CAP Java does not enforce on DRAFT_PATCH; only deductDiscount (privileged) may set it.
+	@Before(event = DraftService.EVENT_DRAFT_PATCH, entity = Travel_.CDS_NAME)
+	public void protectDiscountApplied(EventContext context, List<Travel> travels) {
+		if (!context.getUserInfo().isPrivileged()) {
+			travels.forEach(travel -> travel.remove(Travel.DISCOUNT_APPLIED));
+		}
 	}
 
 	@On(entity = Travel_.CDS_NAME)

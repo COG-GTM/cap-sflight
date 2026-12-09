@@ -3,6 +3,7 @@ package com.sap.cap.sflight.processor;
 import static cds.gen.travelservice.TravelService_.FLIGHT;
 import static cds.gen.travelservice.TravelService_.TRAVEL;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -13,10 +14,13 @@ import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.security.test.context.support.WithMockUser;
 
+import com.sap.cds.ql.Delete;
 import com.sap.cds.ql.Select;
 import com.sap.cds.ql.Update;
 import com.sap.cds.ql.cqn.CqnSelect;
 import com.sap.cds.ql.cqn.CqnUpdate;
+import com.sap.cds.services.ErrorStatuses;
+import com.sap.cds.services.ServiceException;
 import com.sap.cds.services.persistence.PersistenceService;
 
 import cds.gen.travelservice.Booking;
@@ -29,6 +33,10 @@ import cds.gen.travelservice.Travel_;
 
 @SpringBootTest
 class UpdateFlightSeatsHandlerServiceIntegrationTest {
+
+    private static final String BUSINESS_TRIP_TRAVEL_UUID = "72757221A8E4645C17002DF03754AB66";
+    private static final String SINGLE_BOOKING_TRAVEL_UUID = "0F6A7221A8E4645C17002DF03754AB66";
+    private static final String TOKYO_TRAVEL_UUID = "786F7221A8E4645C17002DF03754AB66";
 
     @Autowired
     private TravelService travelService;
@@ -56,26 +64,22 @@ class UpdateFlightSeatsHandlerServiceIntegrationTest {
                 .where(t -> t.TravelUUID().eq("72757221A8E4645C17002DF03754AB66"))
                 .columns(Travel_::TravelUUID, t -> t.to_Booking()
                         .expand(Booking_::BookingUUID, b -> b.to_Flight()
-                                .expand(Flight_::ConnectionID, Flight_::OccupiedSeats)));
+                                .expand(Flight_::AirlineID, Flight_::FlightDate, Flight_::ConnectionID,
+                                        Flight_::OccupiedSeats)));
 
         Travel travel = travelService.run(querySelect).single(Travel.class);
 
         // Compose an updated version of the entity which was retrieved before
         Booking addedBooking = Booking.create();
         addedBooking.bookingUUID("c0adcdc4-47c0-48d9-9787-46a15927c357");
-        Flight flight = Flight.create();
-        flight.connectionID("0001");
-        addedBooking.toFlight(flight);
+        addedBooking.toFlight(flightKeyOf(flightBeforeAdded));
         travel.toBooking().add(addedBooking);
         addRequiredDataToTravel(travel);
 
         CqnUpdate queryUpdate = Update.entity(TRAVEL).data(travel);
         travelService.run(queryUpdate);
 
-        Flight flightAfterUpdate = dbService.run(Select.from(FLIGHT).where(f -> f.ConnectionID().eq("0001"))).first(Flight.class).orElseThrow();
-        Integer actualNumberOfOccupiedSeats = flightAfterUpdate.occupiedSeats();
-
-        assertEquals(expectedNrOcSeats, actualNumberOfOccupiedSeats);
+        assertEquals(expectedNrOcSeats, flight(flightBeforeAdded.airlineID(), flightBeforeAdded.flightDate(), flightBeforeAdded.connectionID()).occupiedSeats());
     }
 
     @Test
@@ -90,13 +94,13 @@ class UpdateFlightSeatsHandlerServiceIntegrationTest {
                 .where(t -> t.TravelUUID().eq("72757221A8E4645C17002DF03754AB66"))
                 .columns(Travel_::TravelUUID, t -> t.to_Booking()
                         .expand(Booking_::BookingUUID, b -> b.to_Flight()
-                                .expand(Flight_::ConnectionID, Flight_::OccupiedSeats)));
+                                .expand(Flight_::AirlineID, Flight_::FlightDate, Flight_::ConnectionID,
+                                        Flight_::OccupiedSeats)));
 
         Travel travel = travelService.run(querySelect).single(Travel.class);
 
         // Compose an updated version of the entity which was retrieved before
         Flight flightToBeDeleted = travel.toBooking().getFirst().toFlight();
-        String flightID = flightToBeDeleted.connectionID();
         Integer numberOcSeatsBeforeAdded = flightToBeDeleted.occupiedSeats();
         Integer expectedNrOcSeats = numberOcSeatsBeforeAdded - 1;
         travel.toBooking().removeFirst();
@@ -106,10 +110,7 @@ class UpdateFlightSeatsHandlerServiceIntegrationTest {
         CqnUpdate queryUpdate = Update.entity(TRAVEL).data(travel);
         travelService.run(queryUpdate);
 
-        Flight flightAfterUpdate = dbService.run(Select.from(FLIGHT).where(f -> f.ConnectionID().eq(flightID))).first(Flight.class).orElseThrow();
-        Integer actualNumberOfOccupiedSeats = flightAfterUpdate.occupiedSeats();
-
-        assertEquals(expectedNrOcSeats, actualNumberOfOccupiedSeats);
+        assertEquals(expectedNrOcSeats, flight(flightToBeDeleted.airlineID(), flightToBeDeleted.flightDate(), flightToBeDeleted.connectionID()).occupiedSeats());
 
     }
 
@@ -125,7 +126,8 @@ class UpdateFlightSeatsHandlerServiceIntegrationTest {
                 .where(t -> t.TravelUUID().eq("72757221A8E4645C17002DF03754AB66"))
                 .columns(Travel_::TravelUUID, t -> t.to_Booking()
                         .expand(Booking_::BookingUUID, b -> b.to_Flight()
-                                .expand(Flight_::ConnectionID, Flight_::OccupiedSeats)));
+                                .expand(Flight_::AirlineID, Flight_::FlightDate, Flight_::ConnectionID,
+                                        Flight_::OccupiedSeats)));
 
         Travel travel = travelService.run(querySelect).single(Travel.class);
 
@@ -134,12 +136,10 @@ class UpdateFlightSeatsHandlerServiceIntegrationTest {
         List<Booking> bookingActEnt = travel.toBooking();
         Booking bookingToBeUpdated = bookingActEnt.getFirst();
         Flight flightToBeRemoved = bookingToBeUpdated.toFlight();
-        String flightToBeRemovedID = flightToBeRemoved.connectionID();
         Integer flightToBeRemovedExpSeats = flightToBeRemoved.occupiedSeats() - 1;
 
         // Get some random flight and get its expected number of seats after update
         Flight flightToBeAdded = dbService.run(Select.from(FLIGHT).where(f -> f.ConnectionID().eq("0001"))).first(Flight.class).orElseThrow();
-        String flightToBeAddedID = flightToBeAdded.connectionID();
         Integer flightToBeAddedExpSeats = flightToBeAdded.occupiedSeats() + 1;
 
         // Compose an updated version of the entity which was retrieved before
@@ -151,17 +151,103 @@ class UpdateFlightSeatsHandlerServiceIntegrationTest {
         CqnUpdate queryUpdate = Update.entity(TRAVEL).data(travel);
         travelService.run(queryUpdate);
 
-        Flight flightRemoved = dbService
-                .run(Select.from(FLIGHT).where(f -> f.ConnectionID().eq(flightToBeRemovedID))).first(Flight.class).orElseThrow();
-        Integer flightRemovedActNuOcSeats = flightRemoved.occupiedSeats();
+        assertEquals(flightToBeRemovedExpSeats, flight(flightToBeRemoved.airlineID(), flightToBeRemoved.flightDate(), flightToBeRemoved.connectionID()).occupiedSeats());
+        assertEquals(flightToBeAddedExpSeats, flight(flightToBeAdded.airlineID(), flightToBeAdded.flightDate(), flightToBeAdded.connectionID()).occupiedSeats());
 
-        Flight flightAdded = dbService
-                .run(Select.from(FLIGHT).where(f -> f.ConnectionID().eq(flightToBeAddedID))).first(Flight.class).orElseThrow();
-        Integer flightAddedActNuOcSeats = flightAdded.occupiedSeats();
+    }
 
-        assertEquals(flightToBeRemovedExpSeats, flightRemovedActNuOcSeats);
-        assertEquals(flightToBeAddedExpSeats, flightAddedActNuOcSeats);
+    @Test
+    @WithMockUser("amy")
+    void deletingTravelLowersOccupiedSeatsByOneOnlyOnBookedFlight() {
+        if (environment.acceptsProfiles(Profiles.of("cloud"))) {
+            return; // skip in cloud
+        }
 
+        // Travel 1214 ("Vacation") has a single booking on Sunset Wings flight SW 0002 on 2025-02-13.
+        // SW 0002 also operates on 2025-12-11, which must not be touched.
+        Flight bookedFlight = flight("SW", LocalDate.of(2025, 2, 13), "0002");
+        Flight sameConnectionOtherDate = flight("SW", LocalDate.of(2025, 12, 11), "0002");
+        Integer bookedSeatsBefore = bookedFlight.occupiedSeats();
+        Integer otherDateSeatsBefore = sameConnectionOtherDate.occupiedSeats();
+
+        travelService.run(Delete.from(TRAVEL)
+                .where(t -> t.TravelUUID().eq(SINGLE_BOOKING_TRAVEL_UUID).and(t.IsActiveEntity().eq(true))));
+
+        assertEquals(bookedSeatsBefore - 1, flight(bookedFlight.airlineID(), bookedFlight.flightDate(), bookedFlight.connectionID()).occupiedSeats());
+        assertEquals(otherDateSeatsBefore, flight(sameConnectionOtherDate.airlineID(), sameConnectionOtherDate.flightDate(), sameConnectionOtherDate.connectionID()).occupiedSeats());
+    }
+
+    @Test
+    @WithMockUser("amy")
+    void addingBookingToFullyBookedFlightIsRejected() {
+        if (environment.acceptsProfiles(Profiles.of("cloud"))) {
+            return; // skip in cloud
+        }
+
+        Flight fullFlight = flight("SW", LocalDate.of(2025, 2, 12), "0001");
+        Integer seatsBefore = fullFlight.occupiedSeats();
+        setOccupiedSeats(fullFlight, fullFlight.maximumSeats());
+        try {
+            Travel travel = travelService.run(Select.from(Travel_.class)
+                    .where(t -> t.TravelUUID().eq(BUSINESS_TRIP_TRAVEL_UUID))
+                    .columns(Travel_::TravelUUID, t -> t.to_Booking().expand(Booking_::BookingUUID, b -> b.to_Flight()
+                            .expand(Flight_::AirlineID, Flight_::FlightDate, Flight_::ConnectionID))))
+                    .single(Travel.class);
+            Booking overbooking = Booking.create();
+            overbooking.bookingUUID("5b0c1e7a-2d4f-4c1e-9a8b-3f6d2e1c0a97");
+            overbooking.toFlight(flightKeyOf(fullFlight));
+            travel.toBooking().add(overbooking);
+            addRequiredDataToTravel(travel);
+
+            ServiceException rejected = assertThrows(ServiceException.class,
+                    () -> travelService.run(Update.entity(TRAVEL).data(travel)));
+            assertEquals(ErrorStatuses.CONFLICT, rejected.getErrorStatus());
+            assertEquals(fullFlight.maximumSeats(), flight(fullFlight.airlineID(), fullFlight.flightDate(), fullFlight.connectionID()).occupiedSeats());
+        } finally {
+            setOccupiedSeats(fullFlight, seatsBefore);
+        }
+    }
+
+    @Test
+    @WithMockUser("amy")
+    void deletingTravelNeverDropsOccupiedSeatsBelowZero() {
+        if (environment.acceptsProfiles(Profiles.of("cloud"))) {
+            return; // skip in cloud
+        }
+
+        // Travel 2599 ("Sightseeing in Tokyo, Honshu") has a single booking on OC 0408 on 2025-02-15.
+        Flight emptyFlight = flight("OC", LocalDate.of(2025, 2, 15), "0408");
+        Integer seatsBefore = emptyFlight.occupiedSeats();
+        setOccupiedSeats(emptyFlight, 0);
+        try {
+            ServiceException rejected = assertThrows(ServiceException.class,
+                    () -> travelService.run(Delete.from(TRAVEL).where(
+                            t -> t.TravelUUID().eq(TOKYO_TRAVEL_UUID).and(t.IsActiveEntity().eq(true)))));
+            assertEquals(ErrorStatuses.CONFLICT, rejected.getErrorStatus());
+            assertEquals(0, flight(emptyFlight.airlineID(), emptyFlight.flightDate(), emptyFlight.connectionID()).occupiedSeats());
+        } finally {
+            setOccupiedSeats(emptyFlight, seatsBefore);
+        }
+    }
+
+    private Flight flight(String airlineID, LocalDate flightDate, String connectionID) {
+        return dbService.run(Select.from(FLIGHT).where(f -> f.AirlineID().eq(airlineID)
+                .and(f.FlightDate().eq(flightDate)).and(f.ConnectionID().eq(connectionID))))
+                .single(Flight.class);
+    }
+
+    private void setOccupiedSeats(Flight flight, Integer seats) {
+        dbService.run(Update.entity(FLIGHT).data(Flight.OCCUPIED_SEATS, seats)
+                .where(f -> f.AirlineID().eq(flight.airlineID()).and(f.FlightDate().eq(flight.flightDate()))
+                        .and(f.ConnectionID().eq(flight.connectionID()))));
+    }
+
+    private static Flight flightKeyOf(Flight flight) {
+        Flight key = Flight.create();
+        key.airlineID(flight.airlineID());
+        key.flightDate(flight.flightDate());
+        key.connectionID(flight.connectionID());
+        return key;
     }
 
     private static void addRequiredDataToTravel(Travel travel) {

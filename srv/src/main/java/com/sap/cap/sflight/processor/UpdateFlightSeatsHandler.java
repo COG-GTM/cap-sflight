@@ -20,7 +20,9 @@ import com.sap.cds.ql.cqn.Path;
 import com.sap.cds.reflect.CdsAssociationType;
 import com.sap.cds.reflect.CdsElement;
 import com.sap.cds.reflect.CdsStructuredType;
+import com.sap.cds.services.ErrorStatuses;
 import com.sap.cds.services.EventContext;
+import com.sap.cds.services.ServiceException;
 import com.sap.cds.services.cds.CdsDeleteEventContext;
 import com.sap.cds.services.cds.CqnService;
 import com.sap.cds.services.handler.EventHandler;
@@ -30,8 +32,10 @@ import com.sap.cds.services.persistence.PersistenceService;
 import com.sap.cds.services.utils.StringUtils;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -44,7 +48,8 @@ public class UpdateFlightSeatsHandler implements EventHandler {
 
     public static final String TO_BOOKING = "to_Booking";
     public static final String CONNECTION_ID = "ConnectionID";
-    public static final String OCCUPIED_SEATS = "occupiedSeats";
+    static final String MSG_SEATS_UNAVAILABLE = "error.flight.seats.unavailable";
+    static final String MSG_FLIGHT_KEY_INCOMPLETE = "error.booking.flight.incomplete";
 
     private final PersistenceService persistenceService;
 
@@ -75,7 +80,6 @@ public class UpdateFlightSeatsHandler implements EventHandler {
                 modifications.putIfAbsent(Status.DELETED, new ArrayList<>());
                 modifications.get(Status.DELETED)
                         .addAll(getOldStateTravel(getTravelUuidFromDeleteCqn(context)).toBooking());
-                updateSeatsOnFlights(getFlights(modifications));
                 break;
 
             case CqnService.EVENT_UPDATE:
@@ -127,8 +131,10 @@ public class UpdateFlightSeatsHandler implements EventHandler {
         Select<Travel_> query = Select.from(TravelService_.TRAVEL)
                 .where(t -> t.TravelUUID().eq(travelUUID).and(t.IsActiveEntity().eq(true)))
                 .columns(Travel_::TravelUUID, t -> t.to_Booking()
-                        .expand(Booking_::BookingUUID, b -> b.to_Flight()
-                                .expand(Flight_::ConnectionID, Flight_::OccupiedSeats)));
+                        .expand(Booking_::BookingUUID, Booking_::to_Carrier_AirlineID, Booking_::FlightDate,
+                                Booking_::ConnectionID, b -> b.to_Flight()
+                                        .expand(Flight_::AirlineID, Flight_::FlightDate, Flight_::ConnectionID,
+                                                Flight_::OccupiedSeats)));
         return this.persistenceService.run(query).single(Travel.class);
     }
 
@@ -140,61 +146,58 @@ public class UpdateFlightSeatsHandler implements EventHandler {
 
     void updateSeatsOnFlights(Map<Status, List<Flight>> flightsStatus) {
 
-        List<Flight> flights;
-        for (Map.Entry<Status, List<Flight>> flightStatuses : flightsStatus.entrySet()) {
+        Map<FlightKey, Integer> seatDeltas = new LinkedHashMap<>();
+        flightsStatus.forEach((status, flights) -> {
+            int delta = status == Status.ADDED ? 1 : -1;
+            flights.forEach(f -> seatDeltas.merge(new FlightKey(f.airlineID(), f.flightDate(), f.connectionID()),
+                    delta, Integer::sum));
+        });
 
-            Status status = flightStatuses.getKey();
-            flights = flightsStatus.get(status);
-            if (status == Status.ADDED) {
-                for (Flight f : flights) {
-                    CqnUpdate addSeats = Update.entity(FLIGHT).where(w -> w.ConnectionID().eq(f.connectionID()))
-                            .set(OCCUPIED_SEATS, CQL.get(OCCUPIED_SEATS).plus(1));
-                    this.persistenceService.run(addSeats);
-                }
+        seatDeltas.forEach((key, delta) -> {
+            if (delta == 0) {
+                return;
             }
-
-            if (status == Status.DELETED) {
-                for (Flight f : flights) {
-                    CqnUpdate deleteSeats = Update.entity(FLIGHT).where(w -> w.ConnectionID().eq(f.connectionID()))
-                            .set(OCCUPIED_SEATS, CQL.get(OCCUPIED_SEATS).minus(1));
-                    this.persistenceService.run(deleteSeats);
-                }
+            CqnUpdate updateSeats = Update.entity(FLIGHT)
+                    .where(f -> f.AirlineID().eq(key.airlineID())
+                            .and(f.FlightDate().eq(key.flightDate()))
+                            .and(f.ConnectionID().eq(key.connectionID()))
+                            .and(delta > 0
+                                    ? f.MaximumSeats().minus(f.OccupiedSeats()).ge(delta)
+                                    : f.OccupiedSeats().ge(-delta)))
+                    .set(Flight.OCCUPIED_SEATS, CQL.get(Flight.OCCUPIED_SEATS).plus(delta));
+            if (this.persistenceService.run(updateSeats).rowCount() == 0) {
+                throw new ServiceException(ErrorStatuses.CONFLICT, MSG_SEATS_UNAVAILABLE, key.airlineID(),
+                        key.connectionID(), key.flightDate());
             }
-        }
+        });
     }
 
     Map<Status, List<Flight>> getFlights(Map<Status, List<Booking>> bookings) {
 
         Map<Status, List<Flight>> flightsFromBookings = new EnumMap<>(Status.class);
-        List<Flight> addedFlights = new ArrayList<>();
-        List<Flight> deletedFlights = new ArrayList<>();
-
-        for (Map.Entry<Status, List<Booking>> bookingsEntry : bookings.entrySet()) {
-
-            Status status = bookingsEntry.getKey();
-            if (status == Status.ADDED) {
-                addedFlights = bookings.get(status)
-                        .stream()
-                        .map(Booking::toFlight).toList();
-
+        bookings.forEach((status, bookingList) -> {
+            List<Flight> flights = bookingList.stream().map(UpdateFlightSeatsHandler::flightOf).toList();
+            if (!flights.isEmpty()) {
+                flightsFromBookings.put(status, flights);
             }
-
-            if (status == Status.DELETED) {
-                deletedFlights = bookings.get(status)
-                        .stream()
-                        .map(Booking::toFlight).toList();
-            }
-
-        }
-
-        if (!addedFlights.isEmpty()) {
-            flightsFromBookings.put(Status.ADDED, addedFlights);
-        }
-        if (!deletedFlights.isEmpty()) {
-            flightsFromBookings.put(Status.DELETED, deletedFlights);
-        }
-
+        });
         return flightsFromBookings;
+    }
+
+    private static Flight flightOf(Booking booking) {
+        Flight flight = Flight.create();
+        Flight bookedFlight = booking.toFlight() != null ? booking.toFlight() : Flight.create();
+        flight.airlineID(bookedFlight.airlineID() != null ? bookedFlight.airlineID() : booking.toCarrierAirlineID());
+        flight.flightDate(bookedFlight.flightDate() != null ? bookedFlight.flightDate() : booking.flightDate());
+        flight.connectionID(
+                bookedFlight.connectionID() != null ? bookedFlight.connectionID() : booking.connectionID());
+        if (flight.airlineID() == null || flight.flightDate() == null || flight.connectionID() == null) {
+            throw new ServiceException(ErrorStatuses.BAD_REQUEST, MSG_FLIGHT_KEY_INCOMPLETE, booking.bookingUUID());
+        }
+        return flight;
+    }
+
+    private record FlightKey(String airlineID, LocalDate flightDate, String connectionID) {
     }
 
     private static class BookingDiffVisitor implements DiffVisitor {

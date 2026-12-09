@@ -28,7 +28,8 @@ jobs:
         java-version: ${{ matrix.java-version }}
         distribution: 'sapmachine'
 
-    - run: npm ci
+    - run: npm ci --ignore-scripts
+    - run: npm rebuild puppeteer --ignore-scripts=false
 
     - name: Build with Maven
       run: mvn -B clean verify

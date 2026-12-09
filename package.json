@@ -11,7 +11,7 @@
   "scripts": {
     "lint": "npx eslint .",
     "start": "cds-serve",
-    "build:ui": "npm run build --prefix app/travel_analytics && npm run build --prefix app/travel_processor",
+    "build:ui": "npm run ts-typecheck --prefix app/travel_analytics && npm run build --prefix app/travel_analytics && npm run ts-typecheck --prefix app/travel_processor && npm run build --prefix app/travel_processor",
     "test": "jest",
     "test:mocha": "npx -y mocha",
     "travel-processor": "cds watch --open sap.fe.cap.travel/index.html?sap-ui-xx-viewCache=false",

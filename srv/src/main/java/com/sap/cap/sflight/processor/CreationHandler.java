@@ -16,6 +16,7 @@ import com.sap.cds.ql.Update;
 import com.sap.cds.services.cds.CqnService;
 import com.sap.cds.services.draft.DraftService;
 import com.sap.cds.services.handler.EventHandler;
+import com.sap.cds.services.handler.annotations.After;
 import com.sap.cds.services.handler.annotations.Before;
 import com.sap.cds.services.handler.annotations.ServiceName;
 import com.sap.cds.services.persistence.PersistenceService;
@@ -64,12 +65,24 @@ public class CreationHandler implements EventHandler {
 		* store them to the active version *before* the DRAFT_SAVE event.
 		*/
 		draftService.run(ctx.cqn()).first(Travel.class).ifPresent(travelDraft -> {
+			ctx.put(Travel.DISCOUNT_APPLIED, travelDraft.discountApplied());
 			Map<String, Object> data = new HashMap<>();
 			data.put(Travel.TRAVEL_UUID, travelDraft.travelUUID());
 			data.put(Travel.IS_ACTIVE_ENTITY, true);
 			data.put(Travel.TRAVEL_STATUS_CODE , travelDraft.travelStatusCode());
 			persistenceService.run(Update.entity(Travel_.class).data(data));
 		});
+	}
+
+	// DiscountApplied is @readonly and therefore not transferred on activation, also not when the active travel is created.
+	@After(event = DraftService.EVENT_DRAFT_SAVE, entity = Travel_.CDS_NAME)
+	public void restoreDiscountApplied(TravelDraftActivateContext ctx, Travel activeTravel) {
+		if (Boolean.TRUE.equals(ctx.get(Travel.DISCOUNT_APPLIED))) {
+			persistenceService.run(Update.entity(Travel_.class)
+					.where(t -> t.TravelUUID().eq(activeTravel.travelUUID()))
+					.data(Travel.DISCOUNT_APPLIED, true));
+			activeTravel.discountApplied(true);
+		}
 	}
 
 	@Before(event = { CqnService.EVENT_CREATE, CqnService.EVENT_UPDATE }, entity = Travel_.CDS_NAME)

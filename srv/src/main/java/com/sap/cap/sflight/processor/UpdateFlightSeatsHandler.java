@@ -52,6 +52,7 @@ public class UpdateFlightSeatsHandler implements EventHandler {
 
     public static final String TO_BOOKING = "to_Booking";
     public static final String CONNECTION_ID = "ConnectionID";
+    private static final Set<String> FLIGHT_KEY = Set.of(Flight.AIRLINE_ID, Flight.FLIGHT_DATE, Flight.CONNECTION_ID);
     private static final Set<String> BOOKING_FLIGHT_KEY = Set.of(Booking.TO_CARRIER_AIRLINE_ID, Booking.FLIGHT_DATE,
             Booking.CONNECTION_ID);
     static final String MSG_SEATS_UNAVAILABLE = "error.flight.seats.unavailable";
@@ -124,7 +125,7 @@ public class UpdateFlightSeatsHandler implements EventHandler {
                             return BOOKING_FLIGHT_KEY.contains(cdsElement.getName());
                         } else {
                             return path.target().type().getQualifiedName().equals(Flight_.CDS_NAME)
-                                && cdsElement.getName().equals(CONNECTION_ID);
+                                && FLIGHT_KEY.contains(cdsElement.getName());
                         }
                     } else {
                         return false;

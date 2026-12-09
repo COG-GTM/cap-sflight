@@ -299,6 +299,65 @@ class UpdateFlightSeatsHandlerServiceIntegrationTest {
                 .single(Flight.class);
     }
 
+    @Test
+    @WithMockUser("amy")
+    void rebookingToSameConnectionOnAnotherDateViaBookingFlightDateMovesOneSeat() {
+        if (environment.acceptsProfiles(Profiles.of("cloud"))) {
+            return; // skip in cloud
+        }
+
+        Travel travel = travelService.run(Select.from(Travel_.class)
+                .where(t -> t.TravelUUID().eq(BUSINESS_TRIP_TRAVEL_UUID))
+                .columns(Travel_::TravelUUID, t -> t.to_Booking().expand(Booking_::BookingUUID,
+                        Booking_::to_Carrier_AirlineID, Booking_::FlightDate, Booking_::ConnectionID)))
+                .single(Travel.class);
+        Booking rebooked = travel.toBooking().getLast();
+        Flight previousFlight = flight(rebooked.toCarrierAirlineID(), rebooked.flightDate(), rebooked.connectionID());
+        Flight newFlight = sameConnectionOnAnotherDate(previousFlight);
+
+        rebooked.flightDate(newFlight.flightDate());
+        addRequiredDataToTravel(travel);
+        travelService.run(Update.entity(TRAVEL).data(travel));
+
+        assertEquals(previousFlight.occupiedSeats() - 1, flight(previousFlight.airlineID(),
+                previousFlight.flightDate(), previousFlight.connectionID()).occupiedSeats());
+        assertEquals(newFlight.occupiedSeats() + 1,
+                flight(newFlight.airlineID(), newFlight.flightDate(), newFlight.connectionID()).occupiedSeats());
+    }
+
+    @Test
+    @WithMockUser("amy")
+    void rebookingToSameConnectionOnAnotherDateViaToFlightMovesOneSeat() {
+        if (environment.acceptsProfiles(Profiles.of("cloud"))) {
+            return; // skip in cloud
+        }
+
+        Travel travel = travelService.run(Select.from(Travel_.class)
+                .where(t -> t.TravelUUID().eq(BUSINESS_TRIP_TRAVEL_UUID))
+                .columns(Travel_::TravelUUID, t -> t.to_Booking().expand(Booking_::BookingUUID, b -> b.to_Flight()
+                        .expand(Flight_::AirlineID, Flight_::FlightDate, Flight_::ConnectionID))))
+                .single(Travel.class);
+        Booking rebooked = travel.toBooking().getLast();
+        Flight previousFlight = flight(rebooked.toFlight().airlineID(), rebooked.toFlight().flightDate(),
+                rebooked.toFlight().connectionID());
+        Flight newFlight = sameConnectionOnAnotherDate(previousFlight);
+
+        rebooked.toFlight(flightKeyOf(newFlight));
+        addRequiredDataToTravel(travel);
+        travelService.run(Update.entity(TRAVEL).data(travel));
+
+        assertEquals(previousFlight.occupiedSeats() - 1, flight(previousFlight.airlineID(),
+                previousFlight.flightDate(), previousFlight.connectionID()).occupiedSeats());
+        assertEquals(newFlight.occupiedSeats() + 1,
+                flight(newFlight.airlineID(), newFlight.flightDate(), newFlight.connectionID()).occupiedSeats());
+    }
+
+    private Flight sameConnectionOnAnotherDate(Flight flight) {
+        return dbService.run(Select.from(FLIGHT).where(f -> f.AirlineID().eq(flight.airlineID())
+                .and(f.ConnectionID().eq(flight.connectionID())).and(f.FlightDate().ne(flight.flightDate()))))
+                .first(Flight.class).orElseThrow();
+    }
+
     private void setOccupiedSeats(Flight flight, Integer seats) {
         dbService.run(Update.entity(FLIGHT).data(Flight.OCCUPIED_SEATS, seats)
                 .where(f -> f.AirlineID().eq(flight.airlineID()).and(f.FlightDate().eq(flight.flightDate()))

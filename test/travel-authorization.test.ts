@@ -12,6 +12,7 @@ const OPEN_BUSINESS_TRIP = '52657221A8E4645C17002DF03754AB66' // TravelID 1, Ope
 const OPEN_VACATION_1 = '53657221A8E4645C17002DF03754AB66'    // TravelID 2, Open
 const OPEN_VACATION_2 = '54657221A8E4645C17002DF03754AB66'    // TravelID 3, Open
 const OPEN_VACATION_3 = '55657221A8E4645C17002DF03754AB66'    // TravelID 4, Open
+const OPEN_DRAFT_TRAVEL = '5D657221A8E4645C17002DF03754AB66' // TravelID 12, Open
 const CANCELED_TRAVEL = '56657221A8E4645C17002DF03754AB66'    // TravelID 5, Canceled
 const ACCEPTED_TRAVEL = '59657221A8E4645C17002DF03754AB66'    // TravelID 8, Accepted
 const CANCELED_TRAVEL_2 = '5B657221A8E4645C17002DF03754AB66'  // TravelID 10, Canceled
@@ -116,5 +117,17 @@ describe ('TravelService: deductDiscount only on Open travels and only once', ()
     const { data } = await GET (draft, admin)
     expect (data.DiscountApplied) .to.equal (false)
     await DELETE (draft, admin)
+  })
+
+  it ('keeps the discount single-use across draft editing and activation', async () => {
+    const draft = `/processor/Travel(TravelUUID='${OPEN_DRAFT_TRAVEL}',IsActiveEntity=false)`
+    expect ((await POST (`${travel(OPEN_DRAFT_TRAVEL)}/TravelService.draftEdit`, {}, admin)).status) .to.equal (201)
+    expect ((await POST (`${draft}/TravelService.deductDiscount`, { percent: 10 }, admin)).status) .to.equal (200)
+    await PATCH (draft, { DiscountApplied: false, BeginDate: '2030-06-01', EndDate: '2030-06-14' }, admin)
+    expect ((await POST (`${draft}/TravelService.deductDiscount`, { percent: 10 }, admin)).status) .to.equal (409)
+    expect ((await POST (`${draft}/TravelService.draftActivate`, {}, admin)).status) .to.equal (200)
+    const { data } = await GET (travel(OPEN_DRAFT_TRAVEL), admin)
+    expect (data) .to.contain ({ BookingFee: 36, DiscountApplied: true })
+    expect ((await POST (`${travel(OPEN_DRAFT_TRAVEL)}/TravelService.deductDiscount`, { percent: 10 }, admin)).status) .to.equal (409)
   })
 })

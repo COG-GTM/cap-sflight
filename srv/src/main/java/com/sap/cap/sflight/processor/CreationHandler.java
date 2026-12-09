@@ -68,6 +68,7 @@ public class CreationHandler implements EventHandler {
 			data.put(Travel.TRAVEL_UUID, travelDraft.travelUUID());
 			data.put(Travel.IS_ACTIVE_ENTITY, true);
 			data.put(Travel.TRAVEL_STATUS_CODE , travelDraft.travelStatusCode());
+			data.put(Travel.DISCOUNT_APPLIED, travelDraft.discountApplied());
 			persistenceService.run(Update.entity(Travel_.class).data(data));
 		});
 	}

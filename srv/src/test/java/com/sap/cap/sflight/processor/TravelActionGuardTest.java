@@ -22,6 +22,7 @@ class TravelActionGuardTest {
     private static final String CANCELED_TRAVEL = "56657221A8E4645C17002DF03754AB66"; // TravelID 5
     private static final String ACCEPTED_TRAVEL = "59657221A8E4645C17002DF03754AB66"; // TravelID 8
     private static final String CANCELED_TRAVEL_FOR_DISCOUNT = "5B657221A8E4645C17002DF03754AB66"; // TravelID 10
+    private static final String OPEN_DRAFT_TRAVEL = "61657221A8E4645C17002DF03754AB66"; // TravelID 16
     private static final String ACCEPTED_TRAVEL_FOR_DISCOUNT = "5C657221A8E4645C17002DF03754AB66"; // TravelID 11
 
     @Autowired
@@ -53,6 +54,9 @@ class TravelActionGuardTest {
         callAction(OPEN_TRAVEL_FOR_DISCOUNT, "deductDiscount", "{\"percent\":10}").andExpect(status().isOk())
                 .andExpect(jsonPath("$.DiscountApplied").value(true));
         callAction(OPEN_TRAVEL_FOR_DISCOUNT, "deductDiscount", "{\"percent\":10}").andExpect(status().isConflict());
+        mockMvc.perform(MockMvcRequestBuilders.patch("/processor/Travel(TravelUUID='" + OPEN_TRAVEL_FOR_DISCOUNT + "',IsActiveEntity=true)")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"DiscountApplied\":false}"));
+        callAction(OPEN_TRAVEL_FOR_DISCOUNT, "deductDiscount", "{\"percent\":10}").andExpect(status().isConflict());
     }
 
     @Test
@@ -81,5 +85,23 @@ class TravelActionGuardTest {
                 .andExpect(status().is4xxClientError());
         mockMvc.perform(MockMvcRequestBuilders.get("/analytics/BookingStatus('B')"))
                 .andExpect(jsonPath("$.name").value("Booked"));
+    }
+
+    @Test
+    @WithMockUser(username = "admin", authorities = "admin")
+    void deductDiscountStaysSingleUseAcrossDraftActivation() throws Exception {
+        String draft = "/processor/Travel(TravelUUID='" + OPEN_DRAFT_TRAVEL + "',IsActiveEntity=false)";
+        callAction(OPEN_DRAFT_TRAVEL, "draftEdit", "{\"PreserveChanges\":true}").andExpect(status().is2xxSuccessful());
+        mockMvc.perform(MockMvcRequestBuilders.post(draft + "/TravelService.deductDiscount")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"percent\":10}")).andExpect(status().isOk());
+        mockMvc.perform(MockMvcRequestBuilders.patch(draft)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"DiscountApplied\":false,\"BeginDate\":\"2030-06-01\",\"EndDate\":\"2030-06-14\"}"));
+        mockMvc.perform(MockMvcRequestBuilders.post(draft + "/TravelService.deductDiscount")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"percent\":10}")).andExpect(status().isConflict());
+        mockMvc.perform(MockMvcRequestBuilders.post(draft + "/TravelService.draftActivate")
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().is2xxSuccessful());
+        mockMvc.perform(MockMvcRequestBuilders.get("/processor/Travel(TravelUUID='" + OPEN_DRAFT_TRAVEL + "',IsActiveEntity=true)"))
+                .andExpect(jsonPath("$.DiscountApplied").value(true));
+        callAction(OPEN_DRAFT_TRAVEL, "deductDiscount", "{\"percent\":10}").andExpect(status().isConflict());
     }
 }

@@ -130,4 +130,15 @@ describe ('TravelService: deductDiscount only on Open travels and only once', ()
     expect (data) .to.contain ({ BookingFee: 36, DiscountApplied: true })
     expect ((await POST (`${travel(OPEN_DRAFT_TRAVEL)}/TravelService.deductDiscount`, { percent: 10 }, admin)).status) .to.equal (409)
   })
+
+  it ('keeps the discount single-use for a newly created travel', async () => {
+    const { data: created } = await POST (`/processor/Travel`, {}, admin)
+    const draft = `/processor/Travel(TravelUUID='${created.TravelUUID}',IsActiveEntity=false)`
+    await PATCH (draft, { BeginDate: '2030-06-01', EndDate: '2030-06-14', BookingFee: 50, to_Agency_AgencyID: '070048', to_Customer_CustomerID: '000478' }, admin)
+    expect ((await POST (`${draft}/TravelService.deductDiscount`, { percent: 10 }, admin)).status) .to.equal (200)
+    expect ((await POST (`${draft}/TravelService.draftActivate`, {}, admin)).status) .to.equal (201)
+    const { data } = await GET (travel(created.TravelUUID), admin)
+    expect (data) .to.contain ({ BookingFee: 45, DiscountApplied: true })
+    expect ((await POST (`${travel(created.TravelUUID)}/TravelService.deductDiscount`, { percent: 10 }, admin)).status) .to.equal (409)
+  })
 })

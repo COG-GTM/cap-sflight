@@ -57,6 +57,7 @@ public class UpdateFlightSeatsHandler implements EventHandler {
             Booking.CONNECTION_ID);
     static final String MSG_SEATS_UNAVAILABLE = "error.flight.seats.unavailable";
     static final String MSG_FLIGHT_KEY_INCOMPLETE = "error.booking.flight.incomplete";
+    static final String MSG_FLIGHT_KEY_INCONSISTENT = "error.booking.flight.inconsistent";
 
     private final PersistenceService persistenceService;
 
@@ -194,16 +195,22 @@ public class UpdateFlightSeatsHandler implements EventHandler {
     }
 
     private static Flight flightOf(Booking booking) {
-        Flight flight = Flight.create();
         Flight bookedFlight = booking.toFlight() != null ? booking.toFlight() : Flight.create();
-        flight.airlineID(bookedFlight.airlineID() != null ? bookedFlight.airlineID() : booking.toCarrierAirlineID());
-        flight.flightDate(bookedFlight.flightDate() != null ? bookedFlight.flightDate() : booking.flightDate());
-        flight.connectionID(
-                bookedFlight.connectionID() != null ? bookedFlight.connectionID() : booking.connectionID());
+        Flight flight = Flight.create();
+        flight.airlineID(flightKeyValue(booking, bookedFlight.airlineID(), booking.toCarrierAirlineID()));
+        flight.flightDate(flightKeyValue(booking, bookedFlight.flightDate(), booking.flightDate()));
+        flight.connectionID(flightKeyValue(booking, bookedFlight.connectionID(), booking.connectionID()));
         if (flight.airlineID() == null || flight.flightDate() == null || flight.connectionID() == null) {
             throw new ServiceException(ErrorStatuses.BAD_REQUEST, MSG_FLIGHT_KEY_INCOMPLETE, booking.bookingUUID());
         }
         return flight;
+    }
+
+    private static <T> T flightKeyValue(Booking booking, T fromToFlight, T fromBooking) {
+        if (fromToFlight != null && fromBooking != null && !fromToFlight.equals(fromBooking)) {
+            throw new ServiceException(ErrorStatuses.BAD_REQUEST, MSG_FLIGHT_KEY_INCONSISTENT, booking.bookingUUID());
+        }
+        return fromToFlight != null ? fromToFlight : fromBooking;
     }
 
     private record FlightKey(String airlineID, LocalDate flightDate, String connectionID) {
@@ -230,10 +237,9 @@ public class UpdateFlightSeatsHandler implements EventHandler {
             previousFlightBooking.putAll(oldBooking);
             Booking rebooking = Booking.create();
             rebooking.putAll(oldBooking);
+            rebooking.keySet().removeAll(
+                    newBooking.containsKey(Booking.TO_FLIGHT) ? BOOKING_FLIGHT_KEY : Set.of(Booking.TO_FLIGHT));
             rebooking.putAll(newBooking);
-            if (!newBooking.containsKey(Booking.TO_FLIGHT)) {
-                rebooking.remove(Booking.TO_FLIGHT);
-            }
             Flight previousFlight = flightOf(previousFlightBooking);
             Flight newFlight = flightOf(rebooking);
             if (new FlightKey(previousFlight.airlineID(), previousFlight.flightDate(), previousFlight.connectionID())

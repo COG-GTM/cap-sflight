@@ -352,6 +352,45 @@ class UpdateFlightSeatsHandlerServiceIntegrationTest {
                 flight(newFlight.airlineID(), newFlight.flightDate(), newFlight.connectionID()).occupiedSeats());
     }
 
+    @Test
+    @WithMockUser("amy")
+    void bookingWithConflictingFlightKeysIsRejected() {
+        if (environment.acceptsProfiles(Profiles.of("cloud"))) {
+            return; // skip in cloud
+        }
+
+        Flight fullFlight = flight("SW", LocalDate.of(2025, 2, 12), "0001");
+        Flight flightWithSeats = flight("SW", LocalDate.of(2025, 2, 13), "0002");
+        Integer fullFlightSeatsBefore = fullFlight.occupiedSeats();
+        setOccupiedSeats(fullFlight, fullFlight.maximumSeats());
+        try {
+            Travel travel = travelService.run(Select.from(Travel_.class)
+                    .where(t -> t.TravelUUID().eq(BUSINESS_TRIP_TRAVEL_UUID))
+                    .columns(Travel_::TravelUUID, t -> t.to_Booking().expand(Booking_::BookingUUID, b -> b.to_Flight()
+                            .expand(Flight_::AirlineID, Flight_::FlightDate, Flight_::ConnectionID))))
+                    .single(Travel.class);
+            Booking conflictingBooking = Booking.create();
+            conflictingBooking.bookingUUID("c4f1a8e2-6b3d-4e9a-8f2c-7d1e0b5a3c68");
+            conflictingBooking.toCarrierAirlineID(fullFlight.airlineID());
+            conflictingBooking.flightDate(fullFlight.flightDate());
+            conflictingBooking.connectionID(fullFlight.connectionID());
+            conflictingBooking.toFlight(flightKeyOf(flightWithSeats));
+            travel.toBooking().add(conflictingBooking);
+            addRequiredDataToTravel(travel);
+            Integer flightWithSeatsBefore = flightWithSeats.occupiedSeats();
+
+            ServiceException rejected = assertThrows(ServiceException.class,
+                    () -> travelService.run(Update.entity(TRAVEL).data(travel)));
+            assertEquals(ErrorStatuses.BAD_REQUEST, rejected.getErrorStatus());
+            assertEquals(fullFlight.maximumSeats(), flight(fullFlight.airlineID(), fullFlight.flightDate(),
+                    fullFlight.connectionID()).occupiedSeats());
+            assertEquals(flightWithSeatsBefore, flight(flightWithSeats.airlineID(), flightWithSeats.flightDate(),
+                    flightWithSeats.connectionID()).occupiedSeats());
+        } finally {
+            setOccupiedSeats(fullFlight, fullFlightSeatsBefore);
+        }
+    }
+
     private Flight sameConnectionOnAnotherDate(Flight flight) {
         return dbService.run(Select.from(FLIGHT).where(f -> f.AirlineID().eq(flight.airlineID())
                 .and(f.ConnectionID().eq(flight.connectionID())).and(f.FlightDate().ne(flight.flightDate()))))

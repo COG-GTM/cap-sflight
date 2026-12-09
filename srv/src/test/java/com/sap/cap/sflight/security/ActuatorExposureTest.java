@@ -27,6 +27,11 @@ class ActuatorExposureTest {
     }
 
     @Test
+    void infoEndpointStaysExposedToSignedInUsers() throws Exception {
+        mockMvc.perform(get("/actuator/info").with(httpBasic("admin", "admin"))).andExpect(status().isOk());
+    }
+
+    @Test
     void healthEndpointStaysPublicForPlatformProbes() throws Exception {
         mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
     }

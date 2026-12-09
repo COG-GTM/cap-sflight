@@ -143,8 +143,6 @@ describe('Basic OData', () => {
       TravelID: 4133,
     })
 
-    // Ensure it is not in accepted state as that would disallow changing
-    await POST (Draft +`/TravelService.rejectTravel`)
     await PATCH (Draft, { BeginDate: '2222-01-01', EndDate: '2222-01-02' })
 
     // Change the Travel's Booking Fee
@@ -171,7 +169,7 @@ describe('Basic OData', () => {
     }
   })
 
-  it('deduct discount multiple times does not end up in error', async () => {
+  it('deduct discount a second time is rejected', async () => {
     const { data: res1 } = await GET `/processor/Travel(TravelUUID='52657221A8E4645C17002DF03754AB66',IsActiveEntity=true)`
     expect(res1).to.contain({ TotalPrice: 900, BookingFee: 20 })
 
@@ -181,18 +179,13 @@ describe('Basic OData', () => {
     )
     expect(res2).to.contain({ TotalPrice: 801, BookingFee: 17.8 })
 
-    const { data: res3 } = await POST(
+    await expect(POST(
       `/processor/Travel(TravelUUID='52657221A8E4645C17002DF03754AB66',IsActiveEntity=true)/TravelService.deductDiscount`,
       { percent: 11 }
-    )
-    expect(res3).to.contain({ TotalPrice: 712.89, BookingFee: 15.842 })
+    )).to.be.rejectedWith(/409/)
 
-    const { data: res4 } = await POST(
-      `/processor/Travel(TravelUUID='52657221A8E4645C17002DF03754AB66',IsActiveEntity=true)/TravelService.deductDiscount`,
-      { percent: 11 }
-    )
-    // rounded to 3 decimals
-    expect(res4).to.contain({ TotalPrice: 634.472, BookingFee: 14.099 })
+    const { data: res3 } = await GET `/processor/Travel(TravelUUID='52657221A8E4645C17002DF03754AB66',IsActiveEntity=true)`
+    expect(res3).to.contain({ TotalPrice: 801, BookingFee: 17.8, DiscountApplied: true })
   })
 
   it('allows deducting discounts on drafts as well', async ()=>{

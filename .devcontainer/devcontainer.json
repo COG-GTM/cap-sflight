@@ -19,6 +19,6 @@
 	},
 
 	// Use 'postCreateCommand' to run commands after the container is created.
-	"postCreateCommand": "npm install"
+	"postCreateCommand": "npm install && npm rebuild better-sqlite3 --ignore-scripts=false"
 
 }

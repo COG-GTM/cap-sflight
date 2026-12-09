@@ -11,8 +11,8 @@ build-parameters:
   before-all:
     - builder: custom
       commands:
-        - npm ci
-        - npx -p @sap/cds-dk cds build --profile production,node # generates gen/db
+        - npm ci --ignore-scripts
+        - npx --no-install cds build --profile production,node # generates gen/db
 
 modules:
   # --------------------- SERVER MODULE ------------------------

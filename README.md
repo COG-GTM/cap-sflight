@@ -31,12 +31,13 @@ You can also use the ALP with the standard OData parser, but then some features 
 
 Prerequisite:
 ```
-npm i -g @sap/cds-dk
+npm i -g @sap/cds-dk@9 --ignore-scripts
 ```
 
 In the root folder of your project, run
 ```
 npm ci
+npm rebuild better-sqlite3 --ignore-scripts=false
 cds watch
 ```
 
@@ -101,7 +102,7 @@ The configuration file `mta.yaml` is for the Node.js backend of the app. If you 
 - Install the [Cloud MTA Build Tool](https://github.com/SAP/cloud-mta-build-tool) globally:
 
   ```shell
-  npm install -g mbt
+  npm install -g mbt@1.2.53
    ```
 
 ### Build the Project

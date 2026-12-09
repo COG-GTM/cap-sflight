@@ -38,8 +38,10 @@ class TravelActionGuardTest {
         callAction(CANCELED_TRAVEL_FOR_DISCOUNT, "draftEdit", "{\"PreserveChanges\":true}").andExpect(status().is2xxSuccessful());
         try {
             mockMvc.perform(MockMvcRequestBuilders.patch(draft)
-                    .contentType(MediaType.APPLICATION_JSON).content("{\"TravelStatus_code\":\"O\"}"));
-            mockMvc.perform(MockMvcRequestBuilders.get(draft)).andExpect(jsonPath("$.TravelStatus_code").value("X"));
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"TravelStatus_code\":\"O\",\"Description\":\"Reopened flight booking\"}"))
+                    .andExpect(status().isOk());
+            mockMvc.perform(MockMvcRequestBuilders.get(draft)).andExpect(jsonPath("$.TravelStatus_code").value("X"))
+                    .andExpect(jsonPath("$.Description").value("Reopened flight booking"));
             mockMvc.perform(MockMvcRequestBuilders.post(draft + "/TravelService.deductDiscount")
                     .contentType(MediaType.APPLICATION_JSON).content("{\"percent\":10}")).andExpect(status().isConflict());
             mockMvc.perform(MockMvcRequestBuilders.post(draft + "/TravelService.acceptTravel")
@@ -83,8 +85,10 @@ class TravelActionGuardTest {
         String active = "/processor/Travel(TravelUUID='" + OPEN_TRAVEL_FOR_PROCESSOR + "',IsActiveEntity=true)";
         callAction(OPEN_TRAVEL_FOR_PROCESSOR, "deductDiscount", "{\"percent\":10}").andExpect(status().isOk());
         mockMvc.perform(MockMvcRequestBuilders.patch(active)
-                .contentType(MediaType.APPLICATION_JSON).content("{\"DiscountApplied\":false}"));
-        mockMvc.perform(MockMvcRequestBuilders.get(active)).andExpect(jsonPath("$.DiscountApplied").value(true));
+                .contentType(MediaType.APPLICATION_JSON).content("{\"DiscountApplied\":false,\"Description\":\"Business trip to SAP TechEd\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(MockMvcRequestBuilders.get(active)).andExpect(jsonPath("$.DiscountApplied").value(true))
+                .andExpect(jsonPath("$.Description").value("Business trip to SAP TechEd"));
         callAction(OPEN_TRAVEL_FOR_PROCESSOR, "deductDiscount", "{\"percent\":10}").andExpect(status().isConflict());
     }
 
@@ -146,7 +150,8 @@ class TravelActionGuardTest {
         mockMvc.perform(MockMvcRequestBuilders.post(draft + "/TravelService.deductDiscount")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"percent\":10}")).andExpect(status().isOk());
         mockMvc.perform(MockMvcRequestBuilders.patch(draft)
-                .contentType(MediaType.APPLICATION_JSON).content("{\"DiscountApplied\":false,\"BeginDate\":\"2030-06-01\",\"EndDate\":\"2030-06-14\"}"));
+                .contentType(MediaType.APPLICATION_JSON).content("{\"DiscountApplied\":false,\"BeginDate\":\"2030-06-01\",\"EndDate\":\"2030-06-14\"}"))
+                .andExpect(status().isOk());
         mockMvc.perform(MockMvcRequestBuilders.post(draft + "/TravelService.deductDiscount")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"percent\":10}")).andExpect(status().isConflict());
         mockMvc.perform(MockMvcRequestBuilders.post(draft + "/TravelService.draftActivate")

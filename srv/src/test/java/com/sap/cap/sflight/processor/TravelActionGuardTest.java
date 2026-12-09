@@ -31,6 +31,24 @@ class TravelActionGuardTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Test
+    @WithMockUser(username = "admin", authorities = "admin")
+    void processorCannotReopenCanceledTravelInDraft() throws Exception {
+        String draft = "/processor/Travel(TravelUUID='" + CANCELED_TRAVEL_FOR_DISCOUNT + "',IsActiveEntity=false)";
+        callAction(CANCELED_TRAVEL_FOR_DISCOUNT, "draftEdit", "{\"PreserveChanges\":true}").andExpect(status().is2xxSuccessful());
+        try {
+            mockMvc.perform(MockMvcRequestBuilders.patch(draft)
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"TravelStatus_code\":\"O\"}"));
+            mockMvc.perform(MockMvcRequestBuilders.get(draft)).andExpect(jsonPath("$.TravelStatus_code").value("X"));
+            mockMvc.perform(MockMvcRequestBuilders.post(draft + "/TravelService.deductDiscount")
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"percent\":10}")).andExpect(status().isConflict());
+            mockMvc.perform(MockMvcRequestBuilders.post(draft + "/TravelService.acceptTravel")
+                    .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isConflict());
+        } finally {
+            mockMvc.perform(MockMvcRequestBuilders.delete(draft));
+        }
+    }
+
     private ResultActions callAction(String travelUUID, String action, String body) throws Exception {
         return mockMvc.perform(MockMvcRequestBuilders
                 .post("/processor/Travel(TravelUUID='" + travelUUID + "',IsActiveEntity=true)/TravelService." + action)

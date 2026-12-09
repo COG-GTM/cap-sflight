@@ -41,11 +41,15 @@ public class DeductDiscountHandler implements EventHandler {
 		this.persistenceService = persistenceService;
 	}
 
-	// DiscountApplied is @readonly, which CAP Java does not enforce on DRAFT_NEW/DRAFT_PATCH; only deductDiscount (privileged) may set it.
+	// TravelStatus and DiscountApplied are @readonly, which CAP Java does not enforce on DRAFT_NEW/DRAFT_PATCH;
+	// only the privileged updates in acceptTravel/rejectTravel/deductDiscount may set them.
 	@Before(event = { DraftService.EVENT_DRAFT_NEW, DraftService.EVENT_DRAFT_PATCH }, entity = Travel_.CDS_NAME)
-	public void protectDiscountApplied(EventContext context, List<Travel> travels) {
+	public void protectActionControlledFields(EventContext context, List<Travel> travels) {
 		if (!context.getUserInfo().isPrivileged()) {
-			travels.forEach(travel -> travel.remove(Travel.DISCOUNT_APPLIED));
+			travels.forEach(travel -> {
+				travel.remove(Travel.DISCOUNT_APPLIED);
+				travel.remove(Travel.TRAVEL_STATUS_CODE);
+			});
 		}
 	}
 

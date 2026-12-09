@@ -143,4 +143,14 @@ describe ('TravelService: deductDiscount only on Open travels and only once', ()
     expect (data) .to.contain ({ BookingFee: 45, DiscountApplied: true })
     expect ((await POST (`${travel(created.TravelUUID)}/TravelService.deductDiscount`, { percent: 10 }, admin)).status) .to.equal (409)
   })
+
+  it ('does not let a processor reopen a canceled travel through its draft', async () => {
+    const draft = `/processor/Travel(TravelUUID='${CANCELED_TRAVEL_2}',IsActiveEntity=false)`
+    expect ((await POST (`${travel(CANCELED_TRAVEL_2)}/TravelService.draftEdit`, {}, admin)).status) .to.equal (201)
+    await PATCH (draft, { TravelStatus_code: 'O' }, admin)
+    expect ((await GET (draft, admin)).data.TravelStatus_code) .to.equal ('X')
+    expect ((await POST (`${draft}/TravelService.deductDiscount`, { percent: 10 }, admin)).status) .to.equal (409)
+    expect ((await POST (`${draft}/TravelService.acceptTravel`, {}, admin)).status) .to.equal (409)
+    await DELETE (draft, admin)
+  })
 })

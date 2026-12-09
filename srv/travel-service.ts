@@ -92,19 +92,33 @@ export class TravelService extends cds.ApplicationService { init() {
     if (!isDraft && existingDraft || isDraft && existingDraft?.InProcessByUser !== req.user.id)
       throw req.reject(423, `The travel is locked by ${existingDraft.InProcessByUser}.`);
   })
-  this.on (acceptTravel, req => UPDATE (req.subject) .with ({ TravelStatus_code: TravelStatusCode.Accepted }))
-  this.on (rejectTravel, req => UPDATE (req.subject) .with ({ TravelStatus_code: TravelStatusCode.Canceled }))
+  this.on (acceptTravel, req => set_status_from_open (req, TravelStatusCode.Accepted))
+  this.on (rejectTravel, req => set_status_from_open (req, TravelStatusCode.Canceled))
+
+  // Travels can only be accepted or rejected while they are still Open.
+  async function set_status_from_open (req: cds.Request, TravelStatus_code: TravelStatusCode) {
+    const succeeded = await UPDATE (req.subject) .where ({ TravelStatus_code: TravelStatusCode.Open }) .with ({ TravelStatus_code })
+    if (succeeded) return
+    const travel = await SELECT.one `TravelID as ID, TravelStatus_code as status` .from (req.subject)
+    if (!travel) throw req.reject (404, `Travel does not exist; may have been deleted meanwhile.`)
+    throw req.reject (409, `Travel "${travel.ID}" does not have expected status "${TravelStatusCode.Open}" but already has status "${travel.status}".`)
+  }
+
+  // A discount can only be deducted once, and only from Open travels with a booking fee.
   this.on (deductDiscount, async req => {
     let discount = req.data.percent / 100
-    let succeeded = await UPDATE (req.subject) .where `TravelStatus.code != 'A'` .and `BookingFee != null`
+    let succeeded = await UPDATE (req.subject)
+      .where ({ TravelStatus_code: TravelStatusCode.Open }) .and `BookingFee != null` .and `(DiscountApplied is null or DiscountApplied = false)`
       .with `TotalPrice = round (TotalPrice - TotalPrice * ${discount}, 3)`
       .with `BookingFee = round (BookingFee - BookingFee * ${discount}, 3)`
+      .with `DiscountApplied = true`
 
     if (!succeeded) { //> let's find out why...
-      let travel = await SELECT.one `TravelID as ID, TravelStatus.code as status, BookingFee` .from (req.subject)
-      if (!travel) throw req.reject (404, `Travel "${travel.ID}" does not exist; may have been deleted meanwhile.`)
-      if (travel.status === TravelStatusCode.Accepted) throw req.reject (400, `Travel "${travel.ID}" has been approved already.`)
+      let travel = await SELECT.one `TravelID as ID, TravelStatus_code as status, BookingFee, DiscountApplied` .from (req.subject)
+      if (!travel) throw req.reject (404, `Travel does not exist; may have been deleted meanwhile.`)
+      if (travel.status !== TravelStatusCode.Open) throw req.reject (409, `Travel "${travel.ID}" does not have expected status "${TravelStatusCode.Open}" but already has status "${travel.status}".`)
       if (travel.BookingFee == null) throw req.reject (404, `No discount possible, as travel "${travel.ID}" does not yet have a booking fee added.`)
+      if (travel.DiscountApplied) throw req.reject (409, `A discount has already been deducted from travel "${travel.ID}".`)
     } else return SELECT(req.subject)
   })
 

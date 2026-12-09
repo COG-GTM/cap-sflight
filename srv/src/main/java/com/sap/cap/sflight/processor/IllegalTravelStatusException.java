@@ -5,6 +5,6 @@ import com.sap.cds.services.ServiceException;
 
 public class IllegalTravelStatusException extends ServiceException {
     public IllegalTravelStatusException(String message, Object... parameters) {
-        super(ErrorStatuses.BAD_REQUEST, message, parameters);
+        super(ErrorStatuses.CONFLICT, message, parameters);
     }
 }

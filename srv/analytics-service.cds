@@ -2,9 +2,9 @@ using { sap.fe.cap.travel as my } from '../db/schema';
 
 service AnalyticsService @(path:'/analytics') {
 
-  // @(restrict: [
-  //   { grant: 'READ', to: 'authenticated-user'},
-  // ])
+  @(restrict: [
+    { grant: 'READ', to: 'authenticated-user'},
+  ])
   @readonly
   entity Bookings as projection on my.Booking {
     @UI.Hidden: false
@@ -60,6 +60,7 @@ service AnalyticsService @(path:'/analytics') {
   };
 
   // for value help
+  @readonly
   entity BookingStatus as projection on my.BookingStatus;
 
   // for detail page:

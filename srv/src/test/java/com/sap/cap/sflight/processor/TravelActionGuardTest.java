@@ -74,7 +74,7 @@ class TravelActionGuardTest {
     @WithMockUser(username = "admin", authorities = "admin")
     void deductDiscountStaysSingleUseForNewTravel() throws Exception {
         String created = mockMvc.perform(MockMvcRequestBuilders.post("/processor/Travel")
-                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"DiscountApplied\":true}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         String travelUUID = JsonPath.read(created, "$.TravelUUID");
         String draft = "/processor/Travel(TravelUUID='" + travelUUID + "',IsActiveEntity=false)";
@@ -85,7 +85,8 @@ class TravelActionGuardTest {
         mockMvc.perform(MockMvcRequestBuilders.post(draft + "/TravelService.deductDiscount")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"percent\":10}")).andExpect(status().isOk());
         mockMvc.perform(MockMvcRequestBuilders.post(draft + "/TravelService.draftActivate")
-                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().is2xxSuccessful());
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().is2xxSuccessful())
+                .andExpect(jsonPath("$.DiscountApplied").value(true));
         mockMvc.perform(MockMvcRequestBuilders.get("/processor/Travel(TravelUUID='" + travelUUID + "',IsActiveEntity=true)"))
                 .andExpect(jsonPath("$.DiscountApplied").value(true));
         callAction(travelUUID, "deductDiscount", "{\"percent\":10}").andExpect(status().isConflict());

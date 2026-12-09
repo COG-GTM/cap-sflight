@@ -81,6 +81,7 @@ public class CreationHandler implements EventHandler {
 			persistenceService.run(Update.entity(Travel_.class)
 					.where(t -> t.TravelUUID().eq(activeTravel.travelUUID()))
 					.data(Travel.DISCOUNT_APPLIED, true));
+			activeTravel.discountApplied(true);
 		}
 	}
 

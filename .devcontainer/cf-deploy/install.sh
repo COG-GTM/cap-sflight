@@ -13,4 +13,4 @@ fi
 su vscode -s /bin/bash -c "brew install cloudfoundry/tap/cf-cli@8"
 su vscode -s /bin/bash -c "cf install-plugin -f multiapps"
 
-npm i -g mbt
+npm i -g mbt@1.2.53

@@ -37,8 +37,11 @@ npm i -g @sap/cds-dk
 In the root folder of your project, run
 ```
 npm ci
+npm rebuild better-sqlite3 --ignore-scripts=false
 cds watch
 ```
+
+The committed `.npmrc` sets `ignore-scripts=true`, so dependencies cannot run install scripts. Only trusted packages that need one (`better-sqlite3`, `puppeteer`, `mbt`) are rebuilt explicitly.
 
 #### Accessing the SAP Fiori Apps
 

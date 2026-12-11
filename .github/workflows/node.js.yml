@@ -30,8 +30,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
-      - run: npm i -g @sap/cds-dk typescript tsx
+      - run: npm i -g @sap/cds-dk typescript tsx --ignore-scripts
       - run: npm ci
+      - run: npm audit signatures
+      # .npmrc sets ignore-scripts=true; only these trusted, lockfile-pinned packages run install scripts
+      - run: npm rebuild better-sqlite3 puppeteer --ignore-scripts=false
       - run: npx cds-typer "*"
       - run: npm run lint
       - run: npm run build --if-present

@@ -7,14 +7,12 @@
     "node": ">=18"
   },
   "scripts": {
-    "build": "ui5 build preload --clean-dest --include-task=generateCachebusterInfo",
-    "start": "ui5 serve",
+    "build": "npm run ts-typecheck && ui5 build preload --clean-dest --include-task=generateCachebusterInfo",
+    "start": "npm run ts-typecheck && ui5 serve",
     "test": "npm run test:node && npm run test:java",
     "test:java": "karma start --server=java --single-run",
     "test:node": "karma start --server=node --single-run",
     "ts-typecheck": "tsc --noEmit",
-    "prestart": "npm run ts-typecheck",
-    "prebuild": "npm run ts-typecheck",
     "deploy-config": "npx -p @sap/ux-ui5-tooling fiori add deploy-config cf"
   },
   "keywords": [

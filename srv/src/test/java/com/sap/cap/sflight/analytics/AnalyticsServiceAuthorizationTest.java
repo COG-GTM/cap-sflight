@@ -25,9 +25,9 @@ class AnalyticsServiceAuthorizationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "Travels", "Bookings" })
+    @ValueSource(strings = { "Travels?$top=1", "Bookings?$top=1", "BookingStatus", "$metadata" })
     @WithMockUser("rose")
-    void authenticatedUserCanRead(String entity) throws Exception {
-        mockMvc.perform(MockMvcRequestBuilders.get("/analytics/" + entity + "?$top=1")).andExpect(status().isOk());
+    void authenticatedUserCanRead(String path) throws Exception {
+        mockMvc.perform(MockMvcRequestBuilders.get("/analytics/" + path)).andExpect(status().isOk());
     }
 }

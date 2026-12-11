@@ -22,8 +22,10 @@ describe('AnalyticsService authorization', () => {
     expect(data.value).to.have.length(1)
   })
 
-  it('serves Bookings to an authenticated user without roles', async () => {
-    const { status } = await GET('/analytics/Bookings?$top=1', { auth: { username: 'rose', password: '' } })
-    expect(status).to.equal(200)
-  })
+  for (const path of ['Bookings?$top=1', 'BookingStatus', '$metadata']) {
+    it(`serves /analytics/${path} to an authenticated user without roles`, async () => {
+      const { status } = await GET(`/analytics/${path}`, { auth: { username: 'rose', password: '' } })
+      expect(status).to.equal(200)
+    })
+  }
 })

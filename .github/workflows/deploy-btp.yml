@@ -89,10 +89,14 @@ jobs:
 
     - name: MTA build
       if: steps.cache.outputs.cache-hit != 'true'
+      env:
+        MBT_VERSION: 1.2.53
+        MBT_SHA256: 4c1a4ed738c4962d488dfad5d7188f8f49059b5dfb64559462a397810f4c67ed # cloud-mta-build-tool_1.2.53_Linux_amd64.tar.gz
       run: |
-        npm ci
-        npm rebuild mbt --ignore-scripts=false
-        npx --no-install mbt build -s ${{ inputs.mta-source-dir }} -t ${{ inputs.mtar-dir }} --mtar ${{ inputs.mtar-file }}
+        curl -fsSLo "$RUNNER_TEMP/mbt.tar.gz" "https://github.com/SAP/cloud-mta-build-tool/releases/download/v${MBT_VERSION}/cloud-mta-build-tool_${MBT_VERSION}_Linux_amd64.tar.gz"
+        echo "${MBT_SHA256}  $RUNNER_TEMP/mbt.tar.gz" | sha256sum -c -
+        tar -xzf "$RUNNER_TEMP/mbt.tar.gz" -C "$RUNNER_TEMP" mbt
+        "$RUNNER_TEMP/mbt" build -s ${{ inputs.mta-source-dir }} -t ${{ inputs.mtar-dir }} --mtar ${{ inputs.mtar-file }}
 
     - name: CF Deploy
       id: deploy

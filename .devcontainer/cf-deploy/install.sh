@@ -13,4 +13,13 @@ fi
 su vscode -s /bin/bash -c "brew install cloudfoundry/tap/cf-cli@8"
 su vscode -s /bin/bash -c "cf install-plugin -f multiapps"
 
-npm i -g mbt@1.2.53
+MBT_VERSION=1.2.53
+case "$(uname -m)" in
+    x86_64) MBT_ARCH=amd64; MBT_SHA256=4c1a4ed738c4962d488dfad5d7188f8f49059b5dfb64559462a397810f4c67ed ;;
+    aarch64|arm64) MBT_ARCH=arm64; MBT_SHA256=392c35d2debc46c412364a2ce254d66cbe557d4dd6c002c753743fbe477bdb92 ;;
+    *) echo "Unsupported architecture $(uname -m)" >&2; exit 1 ;;
+esac
+curl -fsSLo /tmp/mbt.tar.gz "https://github.com/SAP/cloud-mta-build-tool/releases/download/v${MBT_VERSION}/cloud-mta-build-tool_${MBT_VERSION}_Linux_${MBT_ARCH}.tar.gz"
+echo "${MBT_SHA256}  /tmp/mbt.tar.gz" | sha256sum -c -
+tar -xzf /tmp/mbt.tar.gz -C /usr/local/bin mbt
+rm /tmp/mbt.tar.gz

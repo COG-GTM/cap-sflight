@@ -224,3 +224,27 @@ describe('Basic OData', () => {
   })
 
 })
+
+describe('AnalyticsService authorization', () => {
+  const rose = { username: 'rose', password: '' }
+  const statusOf = (url: string, auth: typeof rose | null) =>
+    GET(url, { auth }).then(res => res.status, err => err.response?.status ?? err.status)
+
+  for (const path of ['Travels', 'Bookings', 'BookingStatus', '$metadata']) {
+    it(`rejects anonymous GET /analytics/${path}`, async () => {
+      expect(await statusOf(`/analytics/${path}`, null)).to.equal(401)
+    })
+  }
+
+  it('serves Travels to an authenticated user without roles', async () => {
+    const { status, data } = await GET('/analytics/Travels?$top=1', { auth: rose })
+    expect(status).to.equal(200)
+    expect(data.value).to.have.length(1)
+  })
+
+  for (const path of ['Bookings?$top=1', 'BookingStatus', '$metadata']) {
+    it(`serves /analytics/${path} to an authenticated user without roles`, async () => {
+      expect(await statusOf(`/analytics/${path}`, rose)).to.equal(200)
+    })
+  }
+})

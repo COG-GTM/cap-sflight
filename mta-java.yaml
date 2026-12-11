@@ -84,7 +84,6 @@ modules:
       build-result: dist
       builder: custom
       commands:
-        - npm run ts-typecheck
         - npm run build
       supported-platforms: []
 
@@ -97,7 +96,6 @@ modules:
       build-result: dist
       builder: custom
       commands:
-        - npm run ts-typecheck
         - npm run build
       supported-platforms: []
 

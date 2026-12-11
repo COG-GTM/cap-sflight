@@ -19,7 +19,8 @@ case "$(uname -m)" in
     aarch64|arm64) MBT_ARCH=arm64; MBT_SHA256=392c35d2debc46c412364a2ce254d66cbe557d4dd6c002c753743fbe477bdb92 ;;
     *) echo "Unsupported architecture $(uname -m)" >&2; exit 1 ;;
 esac
-curl -fsSLo /tmp/mbt.tar.gz "https://github.com/SAP/cloud-mta-build-tool/releases/download/v${MBT_VERSION}/cloud-mta-build-tool_${MBT_VERSION}_Linux_${MBT_ARCH}.tar.gz"
-echo "${MBT_SHA256}  /tmp/mbt.tar.gz" | sha256sum -c -
-tar -xzf /tmp/mbt.tar.gz -C /usr/local/bin mbt
-rm /tmp/mbt.tar.gz
+MBT_TMP="$(mktemp -d)"
+curl -fsSLo "$MBT_TMP/mbt.tar.gz" "https://github.com/SAP/cloud-mta-build-tool/releases/download/v${MBT_VERSION}/cloud-mta-build-tool_${MBT_VERSION}_Linux_${MBT_ARCH}.tar.gz"
+echo "${MBT_SHA256}  $MBT_TMP/mbt.tar.gz" | sha256sum -c -
+tar -xzf "$MBT_TMP/mbt.tar.gz" -C /usr/local/bin mbt
+rm -rf "$MBT_TMP"
